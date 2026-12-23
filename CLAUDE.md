@@ -8,7 +8,7 @@ The approved database schema is in `docs/schema.md`. Create each table only in t
 
 Decisions: one tax rate per invoice. Portal clients sign in with an emailed link, in Milestone 7.
 
-Current milestone: 2 (login, workspaces, invites and roles). Part A (login) is built. Part B (workspaces, invites, roles) is next.
+Current milestone: 2 (login, workspaces, invites and roles). Both parts are built and awaiting the user's review. Do not start Milestone 3 until asked.
 
 ## PRODUCT
 
@@ -83,6 +83,16 @@ Next.js 16 App Router (`src/proxy.ts`, not `middleware.ts`), TypeScript, Tailwin
 - Pass every "where to go next" value through `safeNextPath`.
 - Never hand-edit `src/db/schema/auth.ts`. Change the config, then run `npx auth@1.7.31 generate --config src/auth/config.ts --output src/db/schema/auth.ts --yes` and `pnpm db:generate`.
 - Emails go through `EmailSender`. In development they are written to `.outbox/`. Escape user text in HTML. Never log links or tokens.
+
+### Workspace access
+
+- The workspace comes from the URL, `/w/[slug]`. The session's active workspace only decides where `/start` sends people. Never authorize with it.
+- Every workspace page, server action and route calls `requireWorkspace(slug, permission?)` from `src/workspaces/access.ts`, pages as well as layouts. A non-member gets the same "not found" as an unknown workspace.
+- `src/workspaces/permissions.ts` is the only place that says what each role may do. Hiding a button is never the check.
+- Functions that read or change workspace data take the result of `requireWorkspace`, not a workspace id.
+- Every function in a `"use server"` file is a public endpoint: validate its input and check access inside it.
+- Member changes go through `src/workspaces/members.ts`, which locks the workspace so it always keeps an owner. Do not use the organization plugin's own functions for this: they have a race.
+- The organization plugin's HTTP endpoints are closed in `src/auth/config.ts`. Keep them closed.
 
 ### How we work
 

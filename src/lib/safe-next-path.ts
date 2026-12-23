@@ -1,4 +1,4 @@
-export const DEFAULT_SIGNED_IN_PATH = "/workspaces";
+export const DEFAULT_SIGNED_IN_PATH = "/start";
 
 /**
  * Returns `next` only if it is a path inside this site, otherwise the default.

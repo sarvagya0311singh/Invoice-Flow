@@ -20,7 +20,7 @@ describe("safeNextPath", () => {
     "workspaces",
     "",
     undefined,
-    ["/workspaces", "/other"],
+    ["/start", "/other"],
   ])("replaces %j with the default", (value) => {
     expect(safeNextPath(value)).toBe(DEFAULT_SIGNED_IN_PATH);
   });

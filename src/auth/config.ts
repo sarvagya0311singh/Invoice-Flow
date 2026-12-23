@@ -2,6 +2,7 @@
 // App code imports ./server instead.
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { organization } from "better-auth/plugins";
 import { after } from "next/server";
@@ -9,6 +10,7 @@ import * as schema from "../db/schema/auth";
 import { getEmailSender } from "../email/sender";
 import {
   existingAccountEmail,
+  inviteEmail,
   resetPasswordEmail,
   verifyEmailEmail,
 } from "../email/templates";
@@ -49,6 +51,16 @@ export const auth = betterAuth({
       await getEmailSender().send(verifyEmailEmail(user, url));
     },
   },
+  hooks: {
+    // The organization plugin also publishes its functions as web addresses.
+    // Close those, so our server actions and their checks are the only way in.
+    // Calls from our own server code have no request and still work.
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.request && ctx.path.startsWith("/organization/")) {
+        throw new APIError("NOT_FOUND");
+      }
+    }),
+  },
   rateLimit: {
     // On everywhere, not only in production, so development behaves the same.
     enabled: true,
@@ -75,6 +87,16 @@ export const auth = betterAuth({
     organization({
       requireEmailVerificationOnInvitation: true,
       disableOrganizationDeletion: true,
+      sendInvitationEmail: async ({ id, email, organization, inviter }) => {
+        await getEmailSender().send(
+          inviteEmail({
+            to: email,
+            inviterName: inviter.user.name,
+            workspaceName: organization.name,
+            url: new URL(`/invite/${id}`, authEnv.BETTER_AUTH_URL).href,
+          }),
+        );
+      },
     }),
     nextCookies(), // must stay last
   ],

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { authClient } from "@/auth/client";
 import { Button } from "@/components/ui/button";
 
-export function SignOutButton() {
+export function SignOutButton({ next }: { next?: string }) {
   const [state, setState] = useState<"idle" | "pending" | "failed">("idle");
 
   async function signOut() {
@@ -15,8 +15,9 @@ export function SignOutButton() {
     );
     if (failed) return setState("failed");
     // A full page load, so nothing rendered while signed in stays in memory.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign("/sign-in");
+    window.location.assign(
+      next ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in",
+    );
   }
 
   return (

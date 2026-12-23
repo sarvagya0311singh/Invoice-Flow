@@ -13,5 +13,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/workspaces/:path*"],
+  matcher: ["/start", "/workspaces/:path*", "/w/:path*"],
 };

@@ -4,7 +4,11 @@
 
 The user is a solo developer in India, learning as they go. Claude acts as senior full-stack developer and mentor: Claude writes the code, the user reviews it. Explain key decisions simply.
 
-The proposed database schema is in `docs/schema.md`. It is awaiting approval: do not build from it until the user approves it.
+The approved database schema is in `docs/schema.md`. Create each table only in the milestone that needs it.
+
+Decisions: one tax rate per invoice. Portal clients sign in with an emailed link, in Milestone 7.
+
+Current milestone: 2 (login, workspaces, invites and roles). Both parts are built and awaiting the user's review. Do not start Milestone 3 until asked.
 
 ## PRODUCT
 
@@ -28,6 +32,7 @@ Later, not now: full GST compliance, recurring invoices, expenses, multi-currenc
 Next.js 16 App Router (`src/proxy.ts`, not `middleware.ts`), TypeScript, Tailwind, shadcn/ui, PostgreSQL, Drizzle, Better Auth with organization plugin, Razorpay test mode, react-pdf, Resend with React Email, Inngest or Trigger.dev, S3-compatible storage, Zod, Vitest, Playwright, GitHub Actions, Vercel, pnpm.
 
 - pnpm 10.28.0, pinned in package.json.
+- Pin `better-auth` and `@better-auth/drizzle-adapter` to 1.7.31, and use the matching CLI: `npx auth@1.7.31`.
 - Pin `drizzle-orm@0.45.4` and `drizzle-kit@0.31.11`. The official docs now describe v1 (`pgTable.withRLS`). On 0.45 use `pgTable(...).enableRLS()` and `pgPolicy`. Do not upgrade without asking.
 - Cache Components stays off. Never cache tenant data across requests.
 - Check docs for the installed version before using a Next.js, Better Auth, Drizzle or Razorpay API. Say when unsure.
@@ -38,6 +43,7 @@ Next.js 16 App Router (`src/proxy.ts`, not `middleware.ts`), TypeScript, Tailwin
 
 - Every tenant-owned table has `workspace_id`, RLS enabled, and a policy with USING and WITH CHECK.
 - The app connects as `invoiceflow_app`, which owns no tables and cannot bypass RLS. `invoiceflow_owner` is for migrations only.
+- `invoiceflow_auth` is the only runtime role that can use the `auth` schema (users, sessions, workspaces, members, invites). Only `src/auth` and `src/workspaces` may import its connection, and ESLint enforces this.
 - All tenant queries go through `withWorkspace(...)`, which opens a transaction and calls `set_config('app.workspace_id', id, true)`. Never set it for the session.
 - Policies compare `workspace_id` with `nullif(current_setting('app.workspace_id', true), '')::uuid`. Without `nullif`, a reused connection throws an error.
 - Portal transactions also set `app.client_id`, checked by a RESTRICTIVE policy.
@@ -68,21 +74,43 @@ Next.js 16 App Router (`src/proxy.ts`, not `middleware.ts`), TypeScript, Tailwin
 - Ask the user before anything destructive: dropping tables, deleting Docker volumes, `git reset --hard`, force push, deleting files Claude did not create.
 - Never edit a merged migration. Add a new one.
 
+### Login
+
+- Login forms call `/api/auth/*` from the browser. Rate limits do not apply to `auth.api` calls made on the server.
+- `src/auth/config.ts` must not import `server-only`, because the CLI and tests load it. App code imports `@/auth/server` or `@/auth/session`.
+- Every signed-in page checks the session itself with `requireSession`.
+- Sign-up and password reset must not reveal whether an email has an account. Send emails in the background so response times do not reveal it either.
+- Pass every "where to go next" value through `safeNextPath`.
+- Never hand-edit `src/db/schema/auth.ts`. Change the config, then run `npx auth@1.7.31 generate --config src/auth/config.ts --output src/db/schema/auth.ts --yes` and `pnpm db:generate`.
+- Emails go through `EmailSender`. In development they are written to `.outbox/`. Escape user text in HTML. Never log links or tokens.
+
+### Workspace access
+
+- The workspace comes from the URL, `/w/[slug]`. The session's active workspace only decides where `/start` sends people. Never authorize with it.
+- Every workspace page, server action and route calls `requireWorkspace(slug, permission?)` from `src/workspaces/access.ts`, pages as well as layouts. A non-member gets the same "not found" as an unknown workspace.
+- `src/workspaces/permissions.ts` is the only place that says what each role may do. Hiding a button is never the check.
+- Functions that read or change workspace data take the result of `requireWorkspace`, not a workspace id.
+- Every function in a `"use server"` file is a public endpoint: validate its input and check access inside it.
+- Member changes go through `src/workspaces/members.ts`, which locks the workspace so it always keeps an owner. Do not use the organization plugin's own functions for this: they have a race.
+- The organization plugin's HTTP endpoints are closed in `src/auth/config.ts`. Keep them closed.
+
 ### How we work
 
 - One milestone at a time, one branch per feature: short plan, tests for risky parts, code, user review, merge. When done, summarise how it works. Push back on extra scope.
 
 ## COMMANDS
 
-| Command                             | What it does                                            |
-| ----------------------------------- | ------------------------------------------------------- |
-| `pnpm dev`                          | Start the development server                            |
-| `pnpm build`                        | Production build                                        |
-| `pnpm start`                        | Run the production build                                |
-| `pnpm db:up`                        | Start PostgreSQL in Docker and wait until it is healthy |
-| `pnpm db:generate`                  | Generate a migration from `src/db/schema`               |
-| `pnpm db:migrate`                   | Apply migrations as `invoiceflow_owner`                 |
-| `pnpm test`                         | Run all tests once (needs the database running)         |
-| `pnpm typecheck`                    | Generate Next.js route types, then check TypeScript     |
-| `pnpm lint`                         | Run ESLint                                              |
-| `pnpm format` / `pnpm format:check` | Fix / check formatting                                  |
+| Command                             | What it does                                                                        |
+| ----------------------------------- | ----------------------------------------------------------------------------------- |
+| `pnpm dev`                          | Start the development server                                                        |
+| `pnpm build`                        | Production build                                                                    |
+| `pnpm start`                        | Run the production build                                                            |
+| `pnpm db:up`                        | Start PostgreSQL in Docker and wait until it is healthy                             |
+| `pnpm db:roles`                     | Create or update the `invoiceflow_auth` role on an existing database                |
+| `pnpm db:generate`                  | Generate a migration from `src/db/schema`                                           |
+| `pnpm db:migrate`                   | Apply migrations as `invoiceflow_owner`                                             |
+| `pnpm db:migrate:test`              | Apply migrations to the test database. Run before `pnpm test` after a new migration |
+| `pnpm test`                         | Run all tests once (needs the database running)                                     |
+| `pnpm typecheck`                    | Generate Next.js route types, then check TypeScript                                 |
+| `pnpm lint`                         | Run ESLint                                                                          |
+| `pnpm format` / `pnpm format:check` | Fix / check formatting                                                              |

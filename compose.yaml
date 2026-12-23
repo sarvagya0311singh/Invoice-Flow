@@ -1,0 +1,26 @@
+name: invoice-flow
+
+services:
+  db:
+    image: postgres:17-alpine
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD:?set DB_SUPERUSER_PASSWORD in .env}
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?set DB_OWNER_PASSWORD in .env}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?set DB_APP_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # Runs only when the volume is empty, i.e. on first start.
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # The temporary server used during first-time setup does not listen on TCP,
+      # so checking 127.0.0.1 waits until setup has really finished.
+      test:
+        ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d invoiceflow_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  db-data:

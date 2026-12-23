@@ -1,0 +1,88 @@
+@AGENTS.md
+
+# InvoiceFlow
+
+The user is a solo developer in India, learning as they go. Claude acts as senior full-stack developer and mentor: Claude writes the code, the user reviews it. Explain key decisions simply.
+
+The proposed database schema is in `docs/schema.md`. It is awaiting approval: do not build from it until the user approves it.
+
+## PRODUCT
+
+Multi-tenant SaaS for freelancers and small agencies. Each agency has a private workspace for clients, projects, time and invoices. Its clients view and pay invoices in a portal.
+
+Roles:
+
+- Owner: everything, plan, delete workspace
+- Admin: team, clients, projects, invoices
+- Member: assigned projects, own time
+- Client: portal only, own invoices
+
+A user can belong to several workspaces.
+
+MVP: auth and invites, clients and projects, time tracking, invoices, PDF and email, portal with UPI/card payment, reminders, dashboard, plans with limits, audit log.
+
+Later, not now: full GST compliance, recurring invoices, expenses, multi-currency, AI drafts, public API.
+
+## STACK
+
+Next.js 16 App Router (`src/proxy.ts`, not `middleware.ts`), TypeScript, Tailwind, shadcn/ui, PostgreSQL, Drizzle, Better Auth with organization plugin, Razorpay test mode, react-pdf, Resend with React Email, Inngest or Trigger.dev, S3-compatible storage, Zod, Vitest, Playwright, GitHub Actions, Vercel, pnpm.
+
+- pnpm 10.28.0, pinned in package.json.
+- Pin `drizzle-orm@0.45.4` and `drizzle-kit@0.31.11`. The official docs now describe v1 (`pgTable.withRLS`). On 0.45 use `pgTable(...).enableRLS()` and `pgPolicy`. Do not upgrade without asking.
+- Cache Components stays off. Never cache tenant data across requests.
+- Check docs for the installed version before using a Next.js, Better Auth, Drizzle or Razorpay API. Say when unsure.
+
+## RULES
+
+### Tenant isolation
+
+- Every tenant-owned table has `workspace_id`, RLS enabled, and a policy with USING and WITH CHECK.
+- The app connects as `invoiceflow_app`, which owns no tables and cannot bypass RLS. `invoiceflow_owner` is for migrations only.
+- All tenant queries go through `withWorkspace(...)`, which opens a transaction and calls `set_config('app.workspace_id', id, true)`. Never set it for the session.
+- Policies compare `workspace_id` with `nullif(current_setting('app.workspace_id', true), '')::uuid`. Without `nullif`, a reused connection throws an error.
+- Portal transactions also set `app.client_id`, checked by a RESTRICTIVE policy.
+- Tenant tables reference each other with composite foreign keys `(workspace_id, x_id)`, because foreign key checks ignore RLS.
+- Take the workspace from the verified membership or portal contact, never from request input alone. Check access in server code as well as RLS.
+- Every tenant table gets a test that workspace B cannot read, insert, update or delete workspace A's rows.
+
+### Money
+
+- Integer paise only, columns ending `_paise`. Tax rates in basis points (18% = 1800).
+- Only the server calculates totals. Round half up, once per line, once for discount, once for tax. Order: lines, subtotal, discount, tax on the discounted amount, total.
+
+### Invoices
+
+- Numbers are assigned on send, in the same transaction, from `invoice_counters`. Drafts have none. Never reuse a number.
+- Sent invoices are immutable and hold snapshots. Correct by voiding or credit note.
+- A time entry can never be billed twice. "Overdue" is calculated, never stored.
+
+### Payments
+
+- Flow A (client pays agency) and Flow B (agency pays InvoiceFlow) share no tables, webhook routes, secrets or code.
+- Webhooks: verify the signature on the raw body, store the event under a unique event ID, reply fast, process in the background. Handlers must be safe to run twice and in any order. The browser never marks anything paid.
+
+### Permissions and safety
+
+- Check roles and plan limits on the server in every action and route. `proxy.ts` is for redirects, not authorization.
+- Secrets live in `.env`. Never commit, print or log them. Razorpay test keys only.
+- Ask the user before anything destructive: dropping tables, deleting Docker volumes, `git reset --hard`, force push, deleting files Claude did not create.
+- Never edit a merged migration. Add a new one.
+
+### How we work
+
+- One milestone at a time, one branch per feature: short plan, tests for risky parts, code, user review, merge. When done, summarise how it works. Push back on extra scope.
+
+## COMMANDS
+
+| Command                             | What it does                                            |
+| ----------------------------------- | ------------------------------------------------------- |
+| `pnpm dev`                          | Start the development server                            |
+| `pnpm build`                        | Production build                                        |
+| `pnpm start`                        | Run the production build                                |
+| `pnpm db:up`                        | Start PostgreSQL in Docker and wait until it is healthy |
+| `pnpm db:generate`                  | Generate a migration from `src/db/schema`               |
+| `pnpm db:migrate`                   | Apply migrations as `invoiceflow_owner`                 |
+| `pnpm test`                         | Run all tests once (needs the database running)         |
+| `pnpm typecheck`                    | Generate Next.js route types, then check TypeScript     |
+| `pnpm lint`                         | Run ESLint                                              |
+| `pnpm format` / `pnpm format:check` | Fix / check formatting                                  |

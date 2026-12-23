@@ -13,21 +13,31 @@
     "test": "vitest run",
     "db:up": "docker compose up -d --wait",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "db:roles": "docker compose exec -T db sh /docker-entrypoint-initdb.d/02-auth-role.sh",
+    "db:migrate:test": "drizzle-kit migrate --config drizzle.test.config.ts"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@better-auth/drizzle-adapter": "1.7.31",
+    "better-auth": "1.7.31",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.5.2",
     "dotenv": "18.0.10",
     "drizzle-orm": "0.45.4",
+    "lucide-react": "^1.96.0",
     "next": "16.5.3",
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "0.0.1",
+    "shadcn": "^4.24.1",
+    "tw-animate-css": "^1.5.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@types/node": "^22.20.8",
     "@types/pg": "8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",

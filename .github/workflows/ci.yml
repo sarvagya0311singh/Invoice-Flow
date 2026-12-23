@@ -24,6 +24,7 @@ jobs:
       - name: Create a throwaway .env
         run: cp .env.example .env
       - run: pnpm db:up
+      - run: pnpm db:migrate:test
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck

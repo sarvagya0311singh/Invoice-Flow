@@ -1,14 +1,15 @@
-import { Pool } from "pg";
+import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { testPool } from "../helpers/db";
 
-describe("invoiceflow_app database role", () => {
+describe.each([
+  { role: "invoiceflow_app", url: "TEST_DATABASE_URL" },
+  { role: "invoiceflow_auth", url: "TEST_DATABASE_AUTH_URL" },
+])("$role database role", ({ role, url }) => {
   let pool: Pool;
 
   beforeAll(() => {
-    const connectionString = process.env.TEST_DATABASE_URL;
-    // Without this check, pg would silently fall back to its default connection.
-    if (!connectionString) throw new Error("TEST_DATABASE_URL is not set");
-    pool = new Pool({ connectionString });
+    pool = testPool(url);
   });
 
   afterAll(async () => {
@@ -21,7 +22,7 @@ describe("invoiceflow_app database role", () => {
        from pg_roles where rolname = current_user`,
     );
     expect(rows).toEqual([
-      { rolname: "invoiceflow_app", rolsuper: false, rolbypassrls: false },
+      { rolname: role, rolsuper: false, rolbypassrls: false },
     ]);
   });
 
@@ -34,9 +35,34 @@ describe("invoiceflow_app database role", () => {
     expect(rows).toEqual([]);
   });
 
-  it("cannot create a table", async () => {
+  it.each(["public", "auth"])("cannot create a table in %s", async (schema) => {
     await expect(
-      pool.query("create table public.should_not_exist (id int)"),
+      pool.query(`create table ${schema}.should_not_exist (id int)`),
     ).rejects.toThrow("permission denied");
   });
+});
+
+describe("the auth schema", () => {
+  let app: Pool;
+  let auth: Pool;
+
+  beforeAll(() => {
+    app = testPool("TEST_DATABASE_URL");
+    auth = testPool("TEST_DATABASE_AUTH_URL");
+  });
+
+  afterAll(async () => {
+    await Promise.all([app?.end(), auth?.end()]);
+  });
+
+  it.each(["user", "session", "account", "member"])(
+    "lets invoiceflow_auth read auth.%s, but not invoiceflow_app",
+    async (table) => {
+      const query = `select 1 from auth."${table}" limit 1`;
+      await expect(auth.query(query)).resolves.toBeDefined();
+      await expect(app.query(query)).rejects.toThrow(
+        "permission denied for schema auth",
+      );
+    },
+  );
 });

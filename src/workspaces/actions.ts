@@ -15,9 +15,8 @@ import { PermissionError, UserFacingError } from "./errors";
 import { cancelPendingInvite, getInvite } from "./invites";
 import { changeMember, leave } from "./members";
 import { can, ROLES } from "./permissions";
+import { parseInput, runAction } from "./run-action";
 import { slugify, withRandomSuffix } from "./slug";
-
-export type ActionResult = { error: string } | { success: string };
 
 const idSchema = z.uuid("Something is wrong with that request.");
 const roleSchema = z.enum(ROLES, "Choose a role.");
@@ -35,31 +34,13 @@ const inviteSchema = z.object({
   role: roleSchema,
 });
 
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
-  const result = schema.safeParse(value);
-  if (!result.success) {
-    throw new UserFacingError(result.error.issues[0].message);
-  }
-  return result.data;
-}
-
-/** Shows expected errors to the person. Redirects and real bugs pass through. */
-async function run(work: () => Promise<string>): Promise<ActionResult> {
-  try {
-    return { success: await work() };
-  } catch (error) {
-    if (error instanceof UserFacingError) return { error: error.message };
-    throw error;
-  }
-}
-
 const apiErrorCode = (error: unknown) =>
   error instanceof APIError ? error.body?.code : undefined;
 
 export async function createWorkspace(data: FormData) {
-  return run(async () => {
+  return runAction(async () => {
     await requireSession("/workspaces/new");
-    const name = parse(nameSchema, data.get("name"));
+    const name = parseInput(nameSchema, data.get("name"));
     const slug = await createWithFreeSlug(name);
     redirect(`/w/${slug}`);
   });
@@ -89,7 +70,7 @@ async function createWithFreeSlug(name: string) {
 }
 
 export async function switchWorkspace(slug: string) {
-  return run(async () => {
+  return runAction(async () => {
     const { workspace } = await requireWorkspace(slug);
     await auth.api.setActiveOrganization({
       body: { organizationId: workspace.id },
@@ -100,12 +81,12 @@ export async function switchWorkspace(slug: string) {
 }
 
 export async function inviteMember(slug: string, data: FormData) {
-  return run(async () => {
+  return runAction(async () => {
     const { workspace, role: actorRole } = await requireWorkspace(
       slug,
       "invites:manage",
     );
-    const { email, role } = parse(inviteSchema, {
+    const { email, role } = parseInput(inviteSchema, {
       email: data.get("email"),
       role: data.get("role"),
     });
@@ -138,9 +119,9 @@ export async function inviteMember(slug: string, data: FormData) {
 }
 
 export async function cancelInvite(slug: string, inviteId: string) {
-  return run(async () => {
+  return runAction(async () => {
     const access = await requireWorkspace(slug, "invites:manage");
-    await cancelPendingInvite(access, parse(idSchema, inviteId));
+    await cancelPendingInvite(access, parseInput(idSchema, inviteId));
     revalidatePath(`/w/${access.workspace.slug}/members`);
     return "Invite cancelled.";
   });
@@ -151,34 +132,34 @@ export async function changeRole(
   memberId: string,
   data: FormData,
 ) {
-  return run(async () => {
+  return runAction(async () => {
     const access = await requireWorkspace(slug, "members:manage");
-    const role = parse(roleSchema, data.get("role"));
-    await changeMember(access, parse(idSchema, memberId), role);
+    const role = parseInput(roleSchema, data.get("role"));
+    await changeMember(access, parseInput(idSchema, memberId), role);
     revalidatePath(`/w/${access.workspace.slug}/members`);
     return "Role changed.";
   });
 }
 
 export async function removeMember(slug: string, memberId: string) {
-  return run(async () => {
+  return runAction(async () => {
     const access = await requireWorkspace(slug, "members:manage");
-    await changeMember(access, parse(idSchema, memberId), null);
+    await changeMember(access, parseInput(idSchema, memberId), null);
     revalidatePath(`/w/${access.workspace.slug}/members`);
     return "Member removed.";
   });
 }
 
 export async function leaveWorkspace(slug: string) {
-  return run(async () => {
+  return runAction(async () => {
     await leave(await requireWorkspace(slug, "workspace:leave"));
     redirect("/workspaces");
   });
 }
 
 export async function acceptInvite(inviteId: string) {
-  return run(async () => {
-    const id = parse(idSchema, inviteId);
+  return runAction(async () => {
+    const id = parseInput(idSchema, inviteId);
     const { user } = await requireSession(`/invite/${id}`);
     let invite = await getInvite(id, user);
     if (invite.state === "open") {

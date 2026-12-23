@@ -12,6 +12,7 @@ const ADMIN = [
   ...MEMBER,
   "invites:manage", // see, send and cancel invites
   "members:manage", // change roles and remove people, except owners
+  "settings:manage", // see and change invoice details and defaults
 ] as const;
 const OWNER = [
   ...ADMIN,

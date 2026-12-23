@@ -7,7 +7,7 @@ import {
   type SubmitEvent,
 } from "react";
 import { Button } from "@/components/ui/button";
-import type { ActionResult } from "@/workspaces/actions";
+import type { ActionResult } from "@/workspaces/run-action";
 
 /** A form that calls a server action and shows its progress and result. */
 export function ActionForm(props: {
@@ -19,6 +19,8 @@ export function ActionForm(props: {
   variant?: "default" | "outline" | "destructive";
   /** Ask this question before continuing. */
   confirm?: string;
+  /** Keep what was typed after a successful save, instead of clearing it. */
+  keepValues?: boolean;
   className?: string;
   children?: ReactNode;
 }) {
@@ -36,7 +38,7 @@ export function ActionForm(props: {
       // Nothing comes back when the action redirects.
       if (!next) return;
       setResult(next);
-      if ("success" in next) form.reset();
+      if ("success" in next && !props.keepValues) form.reset();
     });
   }
 

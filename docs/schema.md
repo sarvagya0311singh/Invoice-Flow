@@ -7,7 +7,7 @@ Decisions:
 - One tax rate per invoice, not per line.
 - Portal clients sign in with an emailed link. This comes in Milestone 7.
 
-Built so far: the Identity tables (Milestone 2).
+Built so far: the Identity tables (Milestone 2) and `workspace_settings` (Milestone 3).
 
 T = tenant-owned with RLS, G = global, A = managed by Better Auth. UUID ids, timestamptz times. T tables have unique `(workspace_id, id)`.
 
@@ -17,7 +17,7 @@ T = tenant-owned with RLS, G = global, A = managed by Better Auth. UUID ids, tim
 
 ## Work
 
-- **T** `workspace_settings`: legal name, address, GSTIN, logo, time zone, invoice prefix (max 4 chars), default tax, payment terms, reminder schedule
+- **T** `workspace_settings`: `workspace_id` (primary key, so there is no separate `id`), `legal_name`, `address`, `gstin` (optional), `time_zone` (Asia/Kolkata), `invoice_prefix` (INV, 1 to 4 capital letters or digits), `default_tax_label` (GST), `default_tax_rate_bps` (0), `payment_terms_days` (15), `created_at`, `updated_at`. Defaults are in brackets. The row is created the first time someone saves the settings. A workspace with settings cannot be deleted. Later: logo, reminder schedule.
 - **T** `clients`: name, billing email, address, GSTIN, `archived_at`
 - **T** `client_contacts`: client, email, `user_id`. Portal users live here, not in `member`, so they never use plan seats.
 - **T** `projects`: client, name, `billing_type` (hourly/fixed), `rate_paise`, `fixed_fee_paise`, `archived_at`

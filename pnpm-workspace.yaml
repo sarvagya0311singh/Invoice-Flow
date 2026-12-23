@@ -1,0 +1,4 @@
+nodeLinker: hoisted
+ignoredBuiltDependencies:
+  - sharp
+  - unrs-resolver

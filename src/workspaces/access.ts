@@ -7,8 +7,14 @@ import { member, organization } from "@/db/schema/auth";
 import { PermissionError } from "./errors";
 import { can, isRole, type Permission, type Role } from "./permissions";
 
-/** Proof that the signed-in user is a member. Only requireWorkspace creates it. */
+declare const verified: unique symbol;
+
+/**
+ * Proof that the signed-in user is a member. Only requireWorkspace creates it:
+ * `verified` is not exported, so a hand-made object does not compile.
+ */
 export type WorkspaceAccess = {
+  readonly [verified]: true;
   workspace: { id: string; name: string; slug: string };
   user: { id: string; name: string; email: string };
   role: Role;
@@ -46,5 +52,5 @@ export async function requireWorkspace(
     workspace: { id: found.id, name: found.name, slug: found.slug },
     user: { id: user.id, name: user.name, email: user.email },
     role: found.role,
-  };
+  } as WorkspaceAccess;
 }

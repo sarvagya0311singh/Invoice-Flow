@@ -4,6 +4,7 @@ import {
   createWorkspace,
   inviteMember,
 } from "@/workspaces/actions";
+import { requireWorkspace } from "@/workspaces/access";
 import type { Role } from "@/workspaces/permissions";
 import { createVerifiedUser, signedInCookie, waitForEmail } from "./auth";
 import { as } from "./request";
@@ -53,4 +54,11 @@ export async function newMember(by: Person, slug: string, role: Role) {
     redirect: `/w/${slug}`,
   });
   return person;
+}
+
+/** The real access object, from the real check. */
+export async function accessFor(person: Person, slug: string) {
+  const outcome = await as(person.cookie, () => requireWorkspace(slug));
+  if (!("result" in outcome)) throw new Error(`No access to ${slug}`);
+  return outcome.result;
 }

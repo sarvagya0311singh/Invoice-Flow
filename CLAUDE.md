@@ -8,7 +8,11 @@ The approved database schema is in `docs/schema.md`. Create each table only in t
 
 Decisions: one tax rate per invoice. Portal clients sign in with an emailed link, in Milestone 7.
 
-Current milestone: 2 (login, workspaces, invites and roles). Both parts are built and awaiting the user's review. Do not start Milestone 3 until asked.
+Current milestone: 3 (row-level security and tenant isolation). It is built and awaiting the user's review. Do not start Milestone 4 until asked. Milestones 1 and 2 are merged.
+
+Notes for later milestones:
+
+- Milestone 7: Before sending real email, limit how many invites a user and a workspace can send, including cancel and resend.
 
 ## PRODUCT
 
@@ -44,12 +48,25 @@ Next.js 16 App Router (`src/proxy.ts`, not `middleware.ts`), TypeScript, Tailwin
 - Every tenant-owned table has `workspace_id`, RLS enabled, and a policy with USING and WITH CHECK.
 - The app connects as `invoiceflow_app`, which owns no tables and cannot bypass RLS. `invoiceflow_owner` is for migrations only.
 - `invoiceflow_auth` is the only runtime role that can use the `auth` schema (users, sessions, workspaces, members, invites). Only `src/auth` and `src/workspaces` may import its connection, and ESLint enforces this.
-- All tenant queries go through `withWorkspace(...)`, which opens a transaction and calls `set_config('app.workspace_id', id, true)`. Never set it for the session.
+- All tenant queries go through `withWorkspace(access, (tx) => ...)` from `@/db/with-workspace`. It takes the result of `requireWorkspace`, opens a transaction and calls `set_config('app.workspace_id', id, true)`. Never set it for the session. ESLint stops feature code importing `src/db/client.ts`, `src/db/pool.ts` or `pg`.
+- Create every database connection with `createPool`, which sets UTC. Better Auth's times have no time zone, so another zone would break expiry.
 - Policies compare `workspace_id` with `nullif(current_setting('app.workspace_id', true), '')::uuid`. Without `nullif`, a reused connection throws an error.
 - Portal transactions also set `app.client_id`, checked by a RESTRICTIVE policy.
 - Tenant tables reference each other with composite foreign keys `(workspace_id, x_id)`, because foreign key checks ignore RLS.
 - Take the workspace from the verified membership or portal contact, never from request input alone. Check access in server code as well as RLS.
 - Every tenant table gets a test that workspace B cannot read, insert, update or delete workspace A's rows.
+
+### How to add a tenant table
+
+1. Define it in its own file in `src/db/schema` and export it from `index.ts`.
+2. Add `workspace_id uuid not null`, plus `unique (workspace_id, id)` if other tables will reference it.
+3. Reference other tenant tables with `(workspace_id, x_id)`, and `auth.organization` with `onDelete: "restrict"`.
+4. Add `tenantPolicy()` from `src/db/tenant.ts` to the table, and call `.enableRLS()` on it.
+5. Add CHECK constraints for the limits, and the same limits in Zod.
+6. Run `pnpm db:generate --name <name>`, read the SQL, then run `pnpm db:migrate` and `pnpm db:migrate:test`.
+7. Query it only through `withWorkspace`.
+8. Copy the tests in `tests/tenant/isolation.test.ts` for the new table: B cannot read, insert, update, delete or move rows.
+9. Run `pnpm test`. `tests/tenant/guard.test.ts` fails if any protection is missing. A table with no workspace must be explained in the allowlist in `tests/helpers/tenant-guard.ts`.
 
 ### Money
 

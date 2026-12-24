@@ -3,6 +3,7 @@ import { SignOutButton } from "@/components/auth/sign-out-button";
 import { ActionForm } from "@/components/workspaces/action-form";
 import { requireWorkspace } from "@/workspaces/access";
 import { switchWorkspace } from "@/workspaces/actions";
+import { can } from "@/workspaces/permissions";
 import { listWorkspaces } from "@/workspaces/queries";
 
 // Pages call requireWorkspace too: Next.js does not run a layout again when
@@ -11,7 +12,7 @@ export default async function WorkspaceLayout({
   params,
   children,
 }: LayoutProps<"/w/[slug]">) {
-  const { workspace, user } = await requireWorkspace((await params).slug);
+  const { workspace, user, role } = await requireWorkspace((await params).slug);
   const others = (await listWorkspaces(user.id)).filter(
     (w) => w.id !== workspace.id,
   );
@@ -59,6 +60,11 @@ export default async function WorkspaceLayout({
           <Link href={`${base}/members`} className={link}>
             Members
           </Link>
+          {can(role, "settings:manage") && (
+            <Link href={`${base}/settings`} className={link}>
+              Settings
+            </Link>
+          )}
         </nav>
       </header>
       <main className="flex flex-1 flex-col gap-6">{children}</main>

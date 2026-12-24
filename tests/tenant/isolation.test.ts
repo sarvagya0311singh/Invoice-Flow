@@ -1,139 +1,138 @@
 import { sql } from "drizzle-orm";
-import type { Pool } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { withWorkspace } from "@/db/with-workspace";
 import type { WorkspaceAccess } from "@/workspaces/access";
 import { testPool } from "../helpers/db";
+import {
+  BLOCKED,
+  describeIsolation,
+  type TenantTable,
+} from "../helpers/isolation";
 import { accessFor, newPerson, newWorkspace } from "../helpers/workspaces";
 
-const BLOCKED = {
-  cause: { message: expect.stringContaining("violates row-level security") },
-};
+async function addClient(access: WorkspaceAccess) {
+  const { rows } = await withWorkspace(access, (tx) =>
+    tx.execute<{ id: string }>(sql`${insertClient(access)} returning id`),
+  );
+  return rows[0].id;
+}
 
-// Plain SQL with no WHERE filter, so only row-level security can stop it.
-describe("workspace_settings isolation", () => {
-  let app: Pool;
+async function addProject(access: WorkspaceAccess) {
+  const clientId = await addClient(access);
+  const { rows } = await withWorkspace(access, (tx) =>
+    tx.execute<{ id: string }>(
+      sql`${insertProject(access, clientId)} returning id`,
+    ),
+  );
+  return rows[0].id;
+}
+
+const insertSettings = ({ workspace }: WorkspaceAccess) =>
+  sql`insert into workspace_settings (workspace_id, legal_name, address)
+      values (${workspace.id}, 'Legal name', 'Pune')`;
+const insertClient = ({ workspace }: WorkspaceAccess) =>
+  sql`insert into clients (workspace_id, name, billing_email)
+      values (${workspace.id}, 'Client', 'client@example.test')`;
+const insertProject = ({ workspace }: WorkspaceAccess, clientId: string) =>
+  sql`insert into projects (workspace_id, client_id, name, billing_type, rate_paise)
+      values (${workspace.id}, ${clientId}, 'Project', 'hourly', 100)`;
+const insertAssignment = (
+  { workspace, user }: WorkspaceAccess,
+  projectId: string,
+) =>
+  sql`insert into project_members (workspace_id, project_id, user_id)
+      values (${workspace.id}, ${projectId}, ${user.id})`;
+
+// Parents before children. Add each new tenant table here.
+const TABLES: TenantTable[] = [
+  {
+    name: "workspace_settings",
+    prepare: async (access) => insertSettings(access),
+    change: sql`legal_name = 'changed'`,
+  },
+  {
+    name: "clients",
+    prepare: async (access) => insertClient(access),
+    change: sql`name = 'changed'`,
+  },
+  {
+    name: "projects",
+    prepare: async (access) => insertProject(access, await addClient(access)),
+    change: sql`name = 'changed'`,
+  },
+  {
+    name: "project_members",
+    prepare: async (access) =>
+      insertAssignment(access, await addProject(access)),
+    change: sql`user_id = user_id`,
+  },
+];
+
+describeIsolation(TABLES);
+
+describe("across workspaces", () => {
   let a: WorkspaceAccess;
   let b: WorkspaceAccess;
-  let empty: WorkspaceAccess;
 
   beforeAll(async () => {
-    app = testPool("TEST_DATABASE_URL");
-    [a, b, empty] = await Promise.all(
-      ["Agency A", "Agency B", "Agency C"].map(async (name) => {
+    [a, b] = await Promise.all(
+      ["Agency A", "Agency B"].map(async (name) => {
         const owner = await newPerson();
         return accessFor(owner, await newWorkspace(owner, name));
       }),
     );
   });
 
-  afterAll(async () => {
-    await app?.end();
+  const violates = (constraint: string) => ({
+    cause: { code: "23503", constraint },
   });
 
-  const insertFor = (target: WorkspaceAccess, name: string) =>
-    sql`insert into workspace_settings (workspace_id, legal_name, address)
-        values (${target.workspace.id}, ${name}, 'Pune')`;
-
-  const names = async (access: WorkspaceAccess) => {
-    const { rows } = await withWorkspace(access, (tx) =>
-      tx.execute(sql`select legal_name from workspace_settings`),
-    );
-    return rows.map((row) => row.legal_name);
-  };
-
-  beforeEach(async () => {
-    for (const [access, name] of [
-      [a, "A"],
-      [b, "B"],
-    ] as const) {
-      await withWorkspace(access, async (tx) => {
-        await tx.execute(sql`delete from workspace_settings`);
-        await tx.execute(insertFor(access, name));
-      });
-    }
+  it("a project in B cannot point to A's client", async () => {
+    const clientId = await addClient(a);
+    await expect(
+      withWorkspace(b, (tx) => tx.execute(insertProject(b, clientId))),
+    ).rejects.toMatchObject(violates("projects_client_fk"));
   });
 
-  it("lets each workspace read only its own row", async () => {
-    expect(await names(a)).toEqual(["A"]);
-    expect(await names(b)).toEqual(["B"]);
-    expect(await names(empty)).toEqual([]);
+  it("B cannot assign people to A's project", async () => {
+    const projectId = await addProject(a);
+    await expect(
+      withWorkspace(b, (tx) => tx.execute(insertAssignment(b, projectId))),
+    ).rejects.toMatchObject(violates("project_members_project_fk"));
   });
 
-  it("stops B inserting a row for another workspace", async () => {
-    for (const target of [a, empty]) {
-      await expect(
-        withWorkspace(b, (tx) => tx.execute(insertFor(target, "from B"))),
-      ).rejects.toMatchObject(BLOCKED);
-    }
+  it("B cannot assign A's people to its own project", async () => {
+    const projectId = await addProject(b);
     await expect(
       withWorkspace(b, (tx) =>
         tx.execute(
-          sql`${insertFor(a, "from B")}
+          sql`insert into project_members (workspace_id, project_id, user_id)
+              values (${b.workspace.id}, ${projectId}, ${a.user.id})`,
+        ),
+      ),
+    ).rejects.toMatchObject(violates("project_members_member_fk"));
+  });
+
+  it("B cannot overwrite A's settings with an upsert", async () => {
+    await withWorkspace(a, (tx) => tx.execute(insertSettings(a)));
+    await expect(
+      withWorkspace(b, (tx) =>
+        tx.execute(
+          sql`${insertSettings(a)}
               on conflict (workspace_id) do update set legal_name = 'from B'`,
         ),
       ),
     ).rejects.toMatchObject(BLOCKED);
-    expect(await names(a)).toEqual(["A"]);
-    expect(await names(empty)).toEqual([]);
-  });
-
-  it("changes only B's row when B updates everything", async () => {
-    const { rowCount } = await withWorkspace(b, (tx) =>
-      tx.execute(sql`update workspace_settings set legal_name = 'changed'`),
-    );
-    expect(rowCount).toBe(1);
-    expect(await names(a)).toEqual(["A"]);
-    expect(await names(b)).toEqual(["changed"]);
-  });
-
-  it("deletes only B's row when B deletes everything", async () => {
-    const { rowCount } = await withWorkspace(b, (tx) =>
-      tx.execute(sql`delete from workspace_settings`),
-    );
-    expect(rowCount).toBe(1);
-    expect(await names(a)).toEqual(["A"]);
-    expect(await names(b)).toEqual([]);
-  });
-
-  it("stops B moving its row to another workspace", async () => {
-    await expect(
-      withWorkspace(b, (tx) =>
-        tx.execute(
-          sql`update workspace_settings set workspace_id = ${empty.workspace.id}`,
-        ),
-      ),
-    ).rejects.toMatchObject(BLOCKED);
-    expect(await names(b)).toEqual(["B"]);
-    expect(await names(empty)).toEqual([]);
-  });
-
-  it("shows nothing and refuses inserts when no workspace is set", async () => {
-    const { rows } = await app.query("select * from workspace_settings");
-    expect(rows).toEqual([]);
-    expect(
-      (await app.query("update workspace_settings set legal_name = 'x'"))
-        .rowCount,
-    ).toBe(0);
-    expect((await app.query("delete from workspace_settings")).rowCount).toBe(
-      0,
-    );
-    await expect(
-      app.query(
-        `insert into workspace_settings (workspace_id, legal_name, address)
-         values ($1, 'x', 'x')`,
-        [empty.workspace.id],
-      ),
-    ).rejects.toThrow("violates row-level security");
   });
 
   it("keeps many simultaneous calls apart", async () => {
+    for (const access of [a, b]) await addClient(access);
     const calls = Array.from({ length: 60 }, (_, i) => (i % 2 ? a : b));
     const seen = await Promise.all(
       calls.map((access) =>
         withWorkspace(access, async (tx) => {
           const read = () =>
-            tx.execute(sql`select workspace_id from workspace_settings`);
+            tx.execute(sql`select distinct workspace_id from clients`);
           const first = await read();
           // Hold the transaction open so the calls really overlap.
           await tx.execute(sql`select pg_sleep(0.01)`);
@@ -147,7 +146,8 @@ describe("workspace_settings isolation", () => {
     );
   });
 
-  it("stops a workspace with settings from being deleted", async () => {
+  it("a workspace with data cannot be deleted", async () => {
+    await addClient(a);
     const auth = testPool("TEST_DATABASE_AUTH_URL");
     try {
       await expect(

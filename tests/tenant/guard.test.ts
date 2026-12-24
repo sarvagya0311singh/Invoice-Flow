@@ -53,6 +53,14 @@ describe("tenant table guard", () => {
     expect(await findTenantProblems(owner)).toEqual([]);
   });
 
+  it("accepts a well protected table", async () => {
+    const sql = `create table good (workspace_id uuid not null, client_id uuid,
+        foreign key (workspace_id, client_id) references clients (workspace_id, id));
+      alter table good enable row level security;
+      create policy p on good to invoiceflow_app using (${CHECK}) with check (${CHECK});`;
+    expect(await problemsWith(sql)).toEqual([]);
+  });
+
   it.each([
     {
       mistake: "workspace_id can be null",
@@ -90,6 +98,25 @@ describe("tenant table guard", () => {
             create policy p on bad to invoiceflow_app using (${CHECK}) with check (${CHECK});
             create policy extra on bad to invoiceflow_app using (true) with check (true);`,
       problem: "bad: has a policy that ignores app.workspace_id",
+    },
+    {
+      mistake: "a foreign key leaves out the workspace",
+      sql: `create table bad (workspace_id uuid not null,
+                              client_id uuid references clients (id));
+            alter table bad enable row level security;
+            create policy p on bad to invoiceflow_app using (${CHECK}) with check (${CHECK});`,
+      problem:
+        "bad: foreign key bad_client_id_fkey must include workspace_id on both sides",
+    },
+    {
+      mistake: "a foreign key matches workspace_id to another column",
+      sql: `create table bad (workspace_id uuid not null, client_id uuid,
+              constraint swapped foreign key (client_id, workspace_id)
+                references clients (workspace_id, id));
+            alter table bad enable row level security;
+            create policy p on bad to invoiceflow_app using (${CHECK}) with check (${CHECK});`,
+      problem:
+        "bad: foreign key swapped must include workspace_id on both sides",
     },
     {
       mistake: "a view skips the policies",

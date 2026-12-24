@@ -15,10 +15,9 @@ import { PermissionError, UserFacingError } from "./errors";
 import { cancelPendingInvite, getInvite } from "./invites";
 import { changeMember, leave } from "./members";
 import { can, ROLES } from "./permissions";
-import { parseInput, runAction } from "./run-action";
+import { idSchema, parseInput, runAction } from "./run-action";
 import { slugify, withRandomSuffix } from "./slug";
 
-const idSchema = z.uuid("Something is wrong with that request.");
 const roleSchema = z.enum(ROLES, "Choose a role.");
 const nameSchema = z
   .string()

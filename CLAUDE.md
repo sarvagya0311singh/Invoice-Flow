@@ -8,11 +8,12 @@ The approved database schema is in `docs/schema.md`. Create each table only in t
 
 Decisions: one tax rate per invoice. Portal clients sign in with an emailed link, in Milestone 7.
 
-Current milestone: 3 (row-level security and tenant isolation). It is built and awaiting the user's review. Do not start Milestone 4 until asked. Milestones 1 and 2 are merged.
+Current milestone: 4 (clients and projects). It is built and awaiting the user's review. Do not start Milestone 5 until asked. Milestones 1 to 3 are merged.
 
 Notes for later milestones:
 
 - Milestone 7: Before sending real email, limit how many invites a user and a workspace can send, including cancel and resend.
+- Milestone 11: Neon's pooled connections may refuse the '-c timezone=UTC' startup option in src/db/pool.ts. If so, set the time zone on the database roles instead.
 
 ## PRODUCT
 
@@ -65,12 +66,13 @@ Next.js 16 App Router (`src/proxy.ts`, not `middleware.ts`), TypeScript, Tailwin
 5. Add CHECK constraints for the limits, and the same limits in Zod.
 6. Run `pnpm db:generate --name <name>`, read the SQL, then run `pnpm db:migrate` and `pnpm db:migrate:test`.
 7. Query it only through `withWorkspace`.
-8. Copy the tests in `tests/tenant/isolation.test.ts` for the new table: B cannot read, insert, update, delete or move rows.
+8. Add the table to the list in `tests/tenant/isolation.test.ts`. The shared tests then check that B cannot read, insert, update, delete or move its rows.
 9. Run `pnpm test`. `tests/tenant/guard.test.ts` fails if any protection is missing. A table with no workspace must be explained in the allowlist in `tests/helpers/tenant-guard.ts`.
 
 ### Money
 
 - Integer paise only, columns ending `_paise`. Tax rates in basis points (18% = 1800).
+- Read and show amounts only with `src/lib/money.ts` (`parseRupees`, `formatPaise`). It works on digits as text, never decimals. The largest amount is ₹10 crore, so money columns are `bigint`.
 - Only the server calculates totals. Round half up, once per line, once for discount, once for tax. Order: lines, subtotal, discount, tax on the discounted amount, total.
 
 ### Invoices
@@ -90,6 +92,14 @@ Next.js 16 App Router (`src/proxy.ts`, not `middleware.ts`), TypeScript, Tailwin
 - Secrets live in `.env`. Never commit, print or log them. Razorpay test keys only.
 - Ask the user before anything destructive: dropping tables, deleting Docker volumes, `git reset --hard`, force push, deleting files Claude did not create.
 - Never edit a merged migration. Add a new one.
+
+### Clients and projects
+
+- Row-level security separates workspaces, not people inside one. `findVisibleProjects` in `src/projects/projects.ts` is the only place that decides which projects a person sees. Every project query for members starts there.
+- Members never receive money, contact details or client ids, even in hidden page data. Keep those fields out of `findVisibleProjects`. Functions that return them call `assertCan` first.
+- A page that only some roles may open calls `requireWorkspacePage(slug, permission)`, which shows "not found" to everyone else.
+- Archiving a client, and creating or restoring a project under it, all call `lockClient` first, so they cannot overlap. Always lock the client before the project.
+- Archived clients and projects are read-only until restored. A project's client never changes, and a database trigger enforces it.
 
 ### Login
 

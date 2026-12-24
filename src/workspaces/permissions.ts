@@ -15,6 +15,7 @@ const ADMIN = [
   "settings:manage", // see and change invoice details and defaults
   "clients:manage", // see and change clients, including contact details
   "projects:manage", // see and change all projects, money and assignments
+  "time:manage", // see, change and delete everyone's time, and stop timers
 ] as const;
 const OWNER = [
   ...ADMIN,

@@ -21,9 +21,12 @@ export const requiredAddress = multiline("address").pipe(
 );
 
 /** Empty becomes null. */
-export const optionalAddress = multiline("address")
-  .transform((text) => text || null)
-  .pipe(requiredText("address", 500).nullable());
+export const optionalText = (name: string, max: number) =>
+  multiline(name)
+    .transform((text) => text || null)
+    .pipe(requiredText(name, max).nullable());
+
+export const optionalAddress = optionalText("address", 500);
 
 /** Empty becomes null. Spaces and small letters are tidied up. */
 export const optionalGstin = z

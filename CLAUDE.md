@@ -8,10 +8,11 @@ The approved database schema is in `docs/schema.md`. Create each table only in t
 
 Decisions: one tax rate per invoice. Portal clients sign in with an emailed link, in Milestone 7.
 
-Current milestone: 4 (clients and projects). It is built and awaiting the user's review. Do not start Milestone 5 until asked. Milestones 1 to 3 are merged.
+Current milestone: 5 (time tracking). It is built and awaiting the user's review. Do not start Milestone 6 until asked. Milestones 1 to 4 are merged.
 
 Notes for later milestones:
 
+- Milestone 6: Add "not already invoiced" to `lockEntry` in `src/time/entries.ts`.
 - Milestone 7: Before sending real email, limit how many invites a user and a workspace can send, including cancel and resend.
 - Milestone 11: Neon's pooled connections may refuse the '-c timezone=UTC' startup option in src/db/pool.ts. If so, set the time zone on the database roles instead.
 
@@ -95,11 +96,23 @@ Next.js 16 App Router (`src/proxy.ts`, not `middleware.ts`), TypeScript, Tailwin
 
 ### Clients and projects
 
-- Row-level security separates workspaces, not people inside one. `findVisibleProjects` in `src/projects/projects.ts` is the only place that decides which projects a person sees. Every project query for members starts there.
+- Row-level security separates workspaces, not people inside one. `onlyVisible` in `src/projects/projects.ts` is the only place that decides which projects a person sees. The list, the page and the project choices all use it through `findVisibleProjects`.
 - Members never receive money, contact details or client ids, even in hidden page data. Keep those fields out of `findVisibleProjects`. Functions that return them call `assertCan` first.
 - A page that only some roles may open calls `requireWorkspacePage(slug, permission)`, which shows "not found" to everyone else.
 - Archiving a client, and creating or restoring a project under it, all call `lockClient` first, so they cannot overlap. Always lock the client before the project.
 - Archived clients and projects are read-only until restored. A project's client never changes, and a database trigger enforces it.
+
+### Time tracking
+
+- `duration_minutes` is what we bill. `started_at` and `ended_at` are only a record of the timer.
+- `lockEntry` in `src/time/entries.ts` is the only place that decides whether a person may change or stop an entry. Every change goes through it.
+- Lock order: client, then project, then time entry. `lockProjectForTime` takes a shared lock, so many people can log time at once, but archiving, editing the project and unassigning people wait.
+- The rate is copied onto the entry when it is saved. Only moving the entry to another project, or making it billable again, copies a new one. Billable and rate always change together, through `billingFor`.
+- No page query selects `rate_paise`, for any role.
+- An hourly project with billable time cannot become fixed-fee.
+- Work out timer lengths and "today" in Postgres, never with the browser's clock. Members get the time zone from `getTimeZone`, never the other settings.
+- Read and show durations only with `src/lib/duration.ts`, and calendar dates with `src/lib/dates.ts`.
+- Time stays after someone leaves the workspace. Look up names only for ids that come from this workspace's entries.
 
 ### Login
 

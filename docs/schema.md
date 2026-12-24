@@ -7,7 +7,7 @@ Decisions:
 - One tax rate per invoice, not per line.
 - Portal clients sign in with an emailed link. This comes in Milestone 7.
 
-Built so far: the Identity tables (Milestone 2), `workspace_settings` (Milestone 3), and `clients`, `projects` and `project_members` (Milestone 4).
+Built so far: the Identity tables (Milestone 2), `workspace_settings` (Milestone 3), `clients`, `projects` and `project_members` (Milestone 4), and `time_entries` (Milestone 5).
 
 T = tenant-owned with RLS, G = global, A = managed by Better Auth. UUID ids, timestamptz times. T tables have unique `(workspace_id, id)`.
 
@@ -22,7 +22,7 @@ T = tenant-owned with RLS, G = global, A = managed by Better Auth. UUID ids, tim
 - **T** `client_contacts`: client, email, `user_id`. Portal users live here, not in `member`, so they never use plan seats.
 - **T** `projects`: client (never changes), name, `billing_type` (hourly/fixed), `rate_paise` (hourly only), `fixed_fee_paise` (fixed only), `archived_at`. Amounts are `bigint`, from 1 paisa to ₹10 crore.
 - **T** `project_members`: project, user. Primary key `(workspace_id, project_id, user_id)`. Also references `auth.member`, so only workspace members can be assigned, and leaving the workspace removes their assignments.
-- **T** `time_entries`: project, user, `started_at`, `ended_at`, `duration_minutes`, billable, note, `rate_paise` (copied). One running timer per user per workspace (partial unique index).
+- **T** `time_entries`: project, user (references `auth.user`, so time stays after someone leaves), `work_date` (the day in the workspace's time zone), `started_at`, `ended_at`, `duration_minutes` (1 to 1440), billable, note, `rate_paise` (copied when saved, set exactly when billable). Either running (only `started_at` set) or finished. Manual entries have no `started_at` or `ended_at`. One running timer per user per workspace (partial unique index).
 
 ## Invoices
 

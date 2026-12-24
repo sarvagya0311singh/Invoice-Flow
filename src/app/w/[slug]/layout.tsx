@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SignOutButton } from "@/components/auth/sign-out-button";
+import { TimerBar } from "@/components/time/timer-bar";
 import { ActionForm } from "@/components/workspaces/action-form";
 import { requireWorkspace } from "@/workspaces/access";
 import { switchWorkspace } from "@/workspaces/actions";
@@ -12,7 +13,8 @@ export default async function WorkspaceLayout({
   params,
   children,
 }: LayoutProps<"/w/[slug]">) {
-  const { workspace, user, role } = await requireWorkspace((await params).slug);
+  const access = await requireWorkspace((await params).slug);
+  const { workspace, user, role } = access;
   const others = (await listWorkspaces(user.id)).filter(
     (w) => w.id !== workspace.id,
   );
@@ -57,6 +59,9 @@ export default async function WorkspaceLayout({
           <Link href={base} className={link}>
             Home
           </Link>
+          <Link href={`${base}/time`} className={link}>
+            Time
+          </Link>
           <Link href={`${base}/projects`} className={link}>
             Projects
           </Link>
@@ -74,6 +79,7 @@ export default async function WorkspaceLayout({
             </Link>
           )}
         </nav>
+        <TimerBar access={access} />
       </header>
       <main className="flex flex-1 flex-col gap-6">{children}</main>
     </div>

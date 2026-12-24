@@ -54,3 +54,21 @@ export async function requireWorkspace(
     role: found.role,
   } as WorkspaceAccess;
 }
+
+/**
+ * For pages that only some roles may open. Everyone else sees "not found".
+ * Server actions use requireWorkspace(slug, permission), which explains why.
+ */
+export async function requireWorkspacePage(
+  slug: string,
+  permission: Permission,
+) {
+  const access = await requireWorkspace(slug);
+  if (!can(access.role, permission)) notFound();
+  return access;
+}
+
+/** A second check inside functions that return or change sensitive data. */
+export function assertCan(access: WorkspaceAccess, permission: Permission) {
+  if (!can(access.role, permission)) throw new PermissionError();
+}

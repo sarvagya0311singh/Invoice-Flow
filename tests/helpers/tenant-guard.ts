@@ -59,7 +59,7 @@ export async function findTenantProblems(
        and c.relkind in ('r', 'p', 'v', 'm', 'f')
      order by c.relname`,
   );
-  return rows
+  const tableProblems = rows
     .filter((row) => !allowlist.includes(row.name))
     .flatMap((row) => {
       // Views run as their owner by default, which skips row-level security.
@@ -76,4 +76,28 @@ export async function findTenantProblems(
         .filter((p) => p !== false)
         .map((p) => `${row.name}: ${p}`);
     });
+
+  // Foreign key checks skip row-level security. Without workspace_id on both
+  // sides, a row could point to another workspace's row.
+  const { rows: links } = await db.query<{ problem: string }>(
+    `select format('%s: foreign key %s must include workspace_id on both sides',
+                   c.conrelid::regclass, c.conname) as problem
+     from pg_constraint c
+     join pg_class child on child.oid = c.conrelid
+     join pg_class parent on parent.oid = c.confrelid
+     where c.contype = 'f'
+       and child.relnamespace = 'public'::regnamespace
+       and parent.relnamespace = 'public'::regnamespace
+       and not exists (
+         select 1
+         from unnest(c.conkey, c.confkey) as pair (child_column, parent_column)
+         join pg_attribute x
+           on x.attrelid = c.conrelid and x.attnum = pair.child_column
+         join pg_attribute y
+           on y.attrelid = c.confrelid and y.attnum = pair.parent_column
+         where x.attname = 'workspace_id' and y.attname = 'workspace_id'
+       )
+     order by 1`,
+  );
+  return [...tableProblems, ...links.map((link) => link.problem)];
 }

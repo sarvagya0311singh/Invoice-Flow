@@ -1,5 +1,10 @@
 import { z } from "zod";
 import type { workspaceSettings } from "@/db/schema/workspace-settings";
+import {
+  optionalGstin,
+  requiredAddress,
+  requiredText,
+} from "@/lib/form-fields";
 import { percentToBps } from "@/lib/tax-rate";
 import { TIME_ZONES } from "./time-zones";
 
@@ -20,33 +25,11 @@ export const DEFAULT_SETTINGS: Settings = {
   paymentTermsDays: 15,
 };
 
-const requiredText = (name: string, max: number) =>
-  z
-    .string(`Enter the ${name}.`)
-    .trim()
-    .min(1, `Enter the ${name}.`)
-    .max(max, `Use ${max} characters or fewer for the ${name}.`);
-
 /** Checks the form and turns its text into the values we store. */
 export const settingsFormSchema = z.object({
   legalName: requiredText("legal name", 200),
-  // Browsers send line breaks as \r\n. Store them as \n.
-  address: z
-    .string("Enter the address.")
-    .transform((text) => text.replace(/\r\n?/g, "\n"))
-    .pipe(requiredText("address", 500)),
-  gstin: z
-    .string()
-    .transform((text) => text.replace(/\s/g, "").toUpperCase() || null)
-    .pipe(
-      z
-        .string()
-        .regex(
-          /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/,
-          "Enter a valid 15-character GSTIN, or leave it empty.",
-        )
-        .nullable(),
-    ),
+  address: requiredAddress,
+  gstin: optionalGstin,
   timeZone: z.enum(TIME_ZONES, "Choose a time zone from the list."),
   invoicePrefix: z
     .string("Enter an invoice prefix.")

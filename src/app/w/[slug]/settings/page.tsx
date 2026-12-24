@@ -1,23 +1,26 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { Field } from "@/components/auth/form-parts";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import {
+  AddressField,
+  Field,
+  GstinField,
+  SelectField,
+} from "@/components/auth/form-parts";
 import { ActionForm } from "@/components/workspaces/action-form";
 import { bpsToPercent } from "@/lib/tax-rate";
 import { updateSettings } from "@/settings/actions";
 import { getSettings } from "@/settings/settings";
 import { TIME_ZONES } from "@/settings/time-zones";
-import { requireWorkspace } from "@/workspaces/access";
-import { can } from "@/workspaces/permissions";
+import { requireWorkspacePage } from "@/workspaces/access";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage(
   props: PageProps<"/w/[slug]/settings">,
 ) {
-  const access = await requireWorkspace((await props.params).slug);
-  if (!can(access.role, "settings:manage")) notFound();
+  const access = await requireWorkspacePage(
+    (await props.params).slug,
+    "settings:manage",
+  );
   const settings = await getSettings(access);
   return (
     <>
@@ -41,39 +44,20 @@ export default async function SettingsPage(
           maxLength={200}
           autoComplete="organization"
         />
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="address">Address</Label>
-          <Textarea
-            id="address"
-            name="address"
-            defaultValue={settings.address}
-            required
-            maxLength={500}
-            rows={4}
-          />
-        </div>
-        <Field
-          label="GSTIN (optional)"
-          name="gstin"
+        <AddressField defaultValue={settings.address} required />
+        <GstinField
           defaultValue={settings.gstin ?? ""}
-          required={false}
-          autoComplete="off"
-          className="uppercase"
           hint="15 characters. Leave empty if you are not registered for GST."
         />
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="timeZone">Time zone</Label>
-          <select
-            id="timeZone"
-            name="timeZone"
-            defaultValue={settings.timeZone}
-            className="h-8 w-full rounded-lg border border-input bg-background px-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
-          >
-            {TIME_ZONES.map((zone) => (
-              <option key={zone}>{zone}</option>
-            ))}
-          </select>
-        </div>
+        <SelectField
+          label="Time zone"
+          name="timeZone"
+          defaultValue={settings.timeZone}
+        >
+          {TIME_ZONES.map((zone) => (
+            <option key={zone}>{zone}</option>
+          ))}
+        </SelectField>
         <Field
           label="Invoice prefix"
           name="invoicePrefix"

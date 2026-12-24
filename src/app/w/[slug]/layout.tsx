@@ -53,10 +53,18 @@ export default async function WorkspaceLayout({
           </details>
           <SignOutButton />
         </div>
-        <nav aria-label="Workspace" className="flex gap-4">
+        <nav aria-label="Workspace" className="flex flex-wrap gap-4">
           <Link href={base} className={link}>
             Home
           </Link>
+          <Link href={`${base}/projects`} className={link}>
+            Projects
+          </Link>
+          {can(role, "clients:manage") && (
+            <Link href={`${base}/clients`} className={link}>
+              Clients
+            </Link>
+          )}
           <Link href={`${base}/members`} className={link}>
             Members
           </Link>

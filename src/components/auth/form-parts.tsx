@@ -4,6 +4,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password";
 
 export function Field({
@@ -28,6 +29,60 @@ export function Field({
           {hint}
         </p>
       )}
+    </div>
+  );
+}
+
+export function AddressField(props: {
+  defaultValue?: string;
+  required?: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor="address">
+        {props.required ? "Address" : "Address (optional)"}
+      </Label>
+      <Textarea
+        id="address"
+        name="address"
+        maxLength={500}
+        rows={4}
+        {...props}
+      />
+    </div>
+  );
+}
+
+export function GstinField(props: { defaultValue?: string; hint: string }) {
+  return (
+    <Field
+      label="GSTIN (optional)"
+      name="gstin"
+      required={false}
+      autoComplete="off"
+      className="uppercase"
+      {...props}
+    />
+  );
+}
+
+export function SelectField({
+  label,
+  name,
+  children,
+  ...select
+}: ComponentProps<"select"> & { label: string; name: string }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={name}>{label}</Label>
+      <select
+        id={name}
+        name={name}
+        className="h-8 w-full rounded-lg border border-input bg-background px-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
+        {...select}
+      >
+        {children}
+      </select>
     </div>
   );
 }

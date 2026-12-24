@@ -7,6 +7,7 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import { gstinCheck } from "../checks";
 import { tenantPolicy } from "../tenant";
 import { organization } from "./auth";
 
@@ -41,10 +42,7 @@ export const workspaceSettings = pgTable(
       "workspace_settings_address_check",
       sql`char_length(${t.address}) between 1 and 500`,
     ),
-    check(
-      "workspace_settings_gstin_check",
-      sql`${t.gstin} ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$'`,
-    ),
+    gstinCheck("workspace_settings_gstin_check", t.gstin),
     check(
       "workspace_settings_time_zone_check",
       sql`char_length(${t.timeZone}) between 1 and 64`,

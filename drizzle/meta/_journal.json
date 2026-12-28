@@ -36,6 +36,13 @@
       "when": 1798086627805,
       "tag": "0004_project_client_fixed",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798089454297,
+      "tag": "0005_time_entries",
+      "breakpoints": true
     }
   ]
 }

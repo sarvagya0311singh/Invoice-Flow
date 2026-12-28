@@ -1,8 +1,8 @@
 import "server-only";
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { authDb } from "@/auth/db";
 import { invitation, member, organization, user } from "@/db/schema/auth";
-import type { WorkspaceAccess } from "./access";
+import { assertCan, type WorkspaceAccess } from "./access";
 import { PermissionError } from "./errors";
 import { can } from "./permissions";
 
@@ -57,4 +57,34 @@ export async function listPendingInvites({ workspace, role }: WorkspaceAccess) {
       ),
     )
     .orderBy(asc(invitation.createdAt));
+}
+
+/**
+ * Names for time entries, including people who have left. Pass only ids that
+ * come from this workspace's own entries: this cannot check that by itself.
+ */
+export async function getUserNames(
+  access: WorkspaceAccess,
+  userIds: string[],
+): Promise<Map<string, { name: string; hasLeft: boolean }>> {
+  assertCan(access, "time:manage");
+  if (userIds.length === 0) return new Map();
+  const rows = await authDb
+    .select({ id: user.id, name: user.name, memberId: member.id })
+    .from(user)
+    .leftJoin(
+      member,
+      and(
+        eq(member.userId, user.id),
+        eq(member.organizationId, access.workspace.id),
+      ),
+    )
+    .where(inArray(user.id, userIds))
+    .orderBy(asc(user.name));
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      { name: row.name, hasLeft: row.memberId === null },
+    ]),
+  );
 }

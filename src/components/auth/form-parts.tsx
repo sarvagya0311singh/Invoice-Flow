@@ -13,12 +13,14 @@ export function Field({
   name,
   ...input
 }: ComponentProps<"input"> & { label: string; name: string; hint?: string }) {
-  const hintId = `${name}-hint`;
+  // Pass an id when another form on the page has a field with the same name.
+  const id = input.id ?? name;
+  const hintId = `${id}-hint`;
   return (
     <div className="flex flex-col gap-2">
-      <Label htmlFor={name}>{label}</Label>
+      <Label htmlFor={id}>{label}</Label>
       <Input
-        id={name}
+        id={id}
         name={name}
         required
         aria-describedby={hint ? hintId : undefined}
@@ -74,7 +76,7 @@ export function SelectField({
 }: ComponentProps<"select"> & { label: string; name: string }) {
   return (
     <div className="flex flex-col gap-2">
-      <Label htmlFor={name}>{label}</Label>
+      <Label htmlFor={select.id ?? name}>{label}</Label>
       <select
         id={name}
         name={name}

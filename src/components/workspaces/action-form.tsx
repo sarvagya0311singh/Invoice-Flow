@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useState,
   useTransition,
   type ReactNode,
@@ -26,25 +27,26 @@ export function ActionForm(props: {
 }) {
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionResult | null>(null);
+  const [version, setVersion] = useState(0);
 
   function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (props.confirm && !window.confirm(props.confirm)) return;
-    const form = event.currentTarget;
-    const data = new FormData(form);
+    const data = new FormData(event.currentTarget);
     setResult(null);
     startTransition(async () => {
       const next = await props.action(data);
       // Nothing comes back when the action redirects.
       if (!next) return;
       setResult(next);
-      if ("success" in next && !props.keepValues) form.reset();
+      // A new key rebuilds the fields, which also resets any state inside them.
+      if ("success" in next && !props.keepValues) setVersion((v) => v + 1);
     });
   }
 
   return (
     <form method="post" onSubmit={onSubmit} className={props.className}>
-      {props.children}
+      <Fragment key={version}>{props.children}</Fragment>
       <Button
         type="submit"
         variant={props.variant}

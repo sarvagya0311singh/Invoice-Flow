@@ -43,6 +43,14 @@ const insertAssignment = (
   sql`insert into project_members (workspace_id, project_id, user_id)
       values (${workspace.id}, ${projectId}, ${user.id})`;
 
+const insertTimeEntry = (
+  { workspace, user }: WorkspaceAccess,
+  projectId: string,
+) =>
+  sql`insert into time_entries
+        (workspace_id, project_id, user_id, work_date, duration_minutes, billable)
+      values (${workspace.id}, ${projectId}, ${user.id}, '2026-12-01', 30, false)`;
+
 // Parents before children. Add each new tenant table here.
 const TABLES: TenantTable[] = [
   {
@@ -65,6 +73,12 @@ const TABLES: TenantTable[] = [
     prepare: async (access) =>
       insertAssignment(access, await addProject(access)),
     change: sql`user_id = user_id`,
+  },
+  {
+    name: "time_entries",
+    prepare: async (access) =>
+      insertTimeEntry(access, await addProject(access)),
+    change: sql`note = 'changed'`,
   },
 ];
 
@@ -92,6 +106,13 @@ describe("across workspaces", () => {
     await expect(
       withWorkspace(b, (tx) => tx.execute(insertProject(b, clientId))),
     ).rejects.toMatchObject(violates("projects_client_fk"));
+  });
+
+  it("B cannot log time on A's project", async () => {
+    const projectId = await addProject(a);
+    await expect(
+      withWorkspace(b, (tx) => tx.execute(insertTimeEntry(b, projectId))),
+    ).rejects.toMatchObject(violates("time_entries_project_fk"));
   });
 
   it("B cannot assign people to A's project", async () => {

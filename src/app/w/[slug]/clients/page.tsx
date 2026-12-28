@@ -5,6 +5,7 @@ import { TextLink } from "@/components/auth/form-parts";
 import {
   ArchiveTabs,
   EmptyState,
+  listHref,
   Pagination,
 } from "@/components/lists/list-parts";
 import { buttonVariants } from "@/components/ui/button";
@@ -56,7 +57,11 @@ export default async function ClientsPage(
           <TextLink href={`${base}/new`}>Add a client</TextLink>
         </EmptyState>
       )}
-      <Pagination base={base} params={params} hasMore={hasMore} />
+      <Pagination
+        page={params.page}
+        hasMore={hasMore}
+        hrefFor={(page) => listHref(base, { ...params, page })}
+      />
     </>
   );
 }

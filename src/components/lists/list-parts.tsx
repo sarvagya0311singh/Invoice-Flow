@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { TextLink } from "@/components/auth/form-parts";
 import type { ListParams } from "@/lib/list-params";
 
-const listHref = (base: string, { archived, page }: ListParams) => {
+export const listHref = (base: string, { archived, page }: ListParams) => {
   const query = new URLSearchParams();
   if (archived) query.set("show", "archived");
   if (page > 1) query.set("page", String(page));
@@ -29,25 +29,17 @@ export function ArchiveTabs(props: { base: string; archived: boolean }) {
 }
 
 export function Pagination(props: {
-  base: string;
-  params: ListParams;
+  page: number;
   hasMore: boolean;
+  hrefFor: (page: number) => string;
 }) {
-  const { base, params, hasMore } = props;
-  if (params.page === 1 && !hasMore) return null;
+  const { page, hasMore, hrefFor } = props;
+  if (page === 1 && !hasMore) return null;
   return (
     <nav aria-label="Pages" className="flex items-center gap-4 text-sm">
-      {params.page > 1 && (
-        <TextLink href={listHref(base, { ...params, page: params.page - 1 })}>
-          Previous
-        </TextLink>
-      )}
-      <span>Page {params.page}</span>
-      {hasMore && (
-        <TextLink href={listHref(base, { ...params, page: params.page + 1 })}>
-          Next
-        </TextLink>
-      )}
+      {page > 1 && <TextLink href={hrefFor(page - 1)}>Previous</TextLink>}
+      <span>Page {page}</span>
+      {hasMore && <TextLink href={hrefFor(page + 1)}>Next</TextLink>}
     </nav>
   );
 }

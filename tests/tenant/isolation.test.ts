@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { withWorkspace } from "@/db/with-workspace";
 import type { WorkspaceAccess } from "@/workspaces/access";
@@ -51,6 +51,37 @@ const insertTimeEntry = (
         (workspace_id, project_id, user_id, work_date, duration_minutes, billable)
       values (${workspace.id}, ${projectId}, ${user.id}, '2026-12-01', 30, false)`;
 
+const insertInvoice = ({ workspace }: WorkspaceAccess, clientId: string) =>
+  sql`insert into invoices (workspace_id, client_id, payment_terms_days, tax_label, tax_rate_bps)
+      values (${workspace.id}, ${clientId}, 15, 'GST', 0)`;
+const insertLine = ({ workspace }: WorkspaceAccess, invoiceId: string) =>
+  sql`insert into invoice_lines
+        (workspace_id, invoice_id, position, description, quantity_milli, unit_price_paise, amount_paise)
+      values (${workspace.id}, ${invoiceId}, 1, 'Line', 1000, 100, 100)`;
+const insertInvoicedTime = (
+  { workspace }: WorkspaceAccess,
+  lineId: string,
+  entryId: string,
+) =>
+  sql`insert into invoice_time_entries (workspace_id, line_id, time_entry_id)
+      values (${workspace.id}, ${lineId}, ${entryId})`;
+const insertCounter = ({ workspace }: WorkspaceAccess) =>
+  sql`insert into invoice_counters (workspace_id, series, financial_year, next_value)
+      values (${workspace.id}, 'invoice', '26-27', 1)`;
+
+async function addRow(access: WorkspaceAccess, insert: SQL) {
+  const { rows } = await withWorkspace(access, (tx) =>
+    tx.execute<{ id: string }>(sql`${insert} returning id`),
+  );
+  return rows[0].id;
+}
+const addInvoice = async (access: WorkspaceAccess) =>
+  addRow(access, insertInvoice(access, await addClient(access)));
+const addInvoiceLine = async (access: WorkspaceAccess) =>
+  addRow(access, insertLine(access, await addInvoice(access)));
+const addTimeEntry = async (access: WorkspaceAccess) =>
+  addRow(access, insertTimeEntry(access, await addProject(access)));
+
 // Parents before children. Add each new tenant table here.
 const TABLES: TenantTable[] = [
   {
@@ -79,6 +110,32 @@ const TABLES: TenantTable[] = [
     prepare: async (access) =>
       insertTimeEntry(access, await addProject(access)),
     change: sql`note = 'changed'`,
+  },
+  {
+    name: "invoices",
+    prepare: async (access) => insertInvoice(access, await addClient(access)),
+    change: sql`notes = 'changed'`,
+  },
+  {
+    name: "invoice_lines",
+    prepare: async (access) => insertLine(access, await addInvoice(access)),
+    change: sql`description = 'changed'`,
+  },
+  {
+    name: "invoice_time_entries",
+    prepare: async (access) =>
+      insertInvoicedTime(
+        access,
+        await addInvoiceLine(access),
+        await addTimeEntry(access),
+      ),
+    // Triggers refuse every real change to this table while it is a draft.
+    change: sql`released_at = released_at`,
+  },
+  {
+    name: "invoice_counters",
+    prepare: async (access) => insertCounter(access),
+    change: sql`next_value = next_value + 1`,
   },
 ];
 
@@ -113,6 +170,29 @@ describe("across workspaces", () => {
     await expect(
       withWorkspace(b, (tx) => tx.execute(insertTimeEntry(b, projectId))),
     ).rejects.toMatchObject(violates("time_entries_project_fk"));
+  });
+
+  it("an invoice in B cannot use A's client, lines or time", async () => {
+    const clientId = await addClient(a);
+    const invoiceOfA = await addInvoice(a);
+    const [lineOfA, lineOfB] = [
+      await addInvoiceLine(a),
+      await addInvoiceLine(b),
+    ];
+    const [timeOfA, timeOfB] = [await addTimeEntry(a), await addTimeEntry(b)];
+    for (const [insert, constraint] of [
+      [insertInvoice(b, clientId), "invoices_client_fk"],
+      [insertLine(b, invoiceOfA), "invoice_lines_invoice_fk"],
+      [insertInvoicedTime(b, lineOfA, timeOfB), "invoice_time_entries_line_fk"],
+      [
+        insertInvoicedTime(b, lineOfB, timeOfA),
+        "invoice_time_entries_time_entry_fk",
+      ],
+    ] as const) {
+      await expect(
+        withWorkspace(b, (tx) => tx.execute(insert)),
+      ).rejects.toMatchObject(violates(constraint));
+    }
   });
 
   it("B cannot assign people to A's project", async () => {

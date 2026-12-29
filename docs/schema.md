@@ -6,8 +6,9 @@ Decisions:
 
 - One tax rate per invoice, not per line.
 - Portal clients sign in with an emailed link. This comes in Milestone 7.
+- Credit notes moved from Milestone 6 to Milestone 8, with payments.
 
-Built so far: the Identity tables (Milestone 2), `workspace_settings` (Milestone 3), `clients`, `projects` and `project_members` (Milestone 4), and `time_entries` (Milestone 5).
+Built so far: the Identity tables (Milestone 2), `workspace_settings` (Milestone 3), `clients`, `projects` and `project_members` (Milestone 4), `time_entries` (Milestone 5), and `invoices`, `invoice_lines`, `invoice_time_entries` and `invoice_counters` (Milestone 6).
 
 T = tenant-owned with RLS, G = global, A = managed by Better Auth. UUID ids, timestamptz times. T tables have unique `(workspace_id, id)`.
 
@@ -18,7 +19,7 @@ T = tenant-owned with RLS, G = global, A = managed by Better Auth. UUID ids, tim
 ## Work
 
 - **T** `workspace_settings`: `workspace_id` (primary key, so there is no separate `id`), `legal_name`, `address`, `gstin` (optional), `time_zone` (Asia/Kolkata), `invoice_prefix` (INV, 1 to 4 capital letters or digits), `default_tax_label` (GST), `default_tax_rate_bps` (0), `payment_terms_days` (15), `created_at`, `updated_at`. Defaults are in brackets. The row is created the first time someone saves the settings. A workspace with settings cannot be deleted. Later: logo, reminder schedule.
-- **T** `clients`: name, `billing_email`, address (optional), `gstin` (optional), `archived_at`. Can be archived only when it has no active projects.
+- **T** `clients`: name, `billing_email`, address (optional), `gstin` (optional), `archived_at`. Can be archived only when it has no active projects and no draft invoices.
 - **T** `client_contacts`: client, email, `user_id`. Portal users live here, not in `member`, so they never use plan seats.
 - **T** `projects`: client (never changes), name, `billing_type` (hourly/fixed), `rate_paise` (hourly only), `fixed_fee_paise` (fixed only), `archived_at`. Amounts are `bigint`, from 1 paisa to ₹10 crore.
 - **T** `project_members`: project, user. Primary key `(workspace_id, project_id, user_id)`. Also references `auth.member`, so only workspace members can be assigned, and leaving the workspace removes their assignments.
@@ -26,11 +27,14 @@ T = tenant-owned with RLS, G = global, A = managed by Better Auth. UUID ids, tim
 
 ## Invoices
 
-- **T** `invoices`: client, number (null while draft), status (draft/sent/partially_paid/paid/void), `issue_date`, `due_date`, subtotal, discount, `tax_label`, `tax_rate_bps`, tax, total, `amount_paid`, `amount_credited`, `seller_snapshot`, `client_snapshot`, `pdf_key`, `sent_at`, `voided_at`. Unique `(workspace_id, number)`.
-- **T** `invoice_lines`: invoice, position, description, `quantity_minutes` or `quantity_milli` (exactly one), `unit_price_paise`, `amount_paise`
-- **T** `invoice_time_entries`: invoice, line, `time_entry`, `released_at`. Unique `time_entry` where `released_at` is null. Voiding releases it.
-- **T** `invoice_counters`: primary key `(workspace_id, series, financial_year)`, `next_value`. Format INV/26-27/0001, restarting 1 April.
-- **T** `credit_notes`: invoice, number, `amount_paise`, reason
+- **T** `invoices`: client (never changes), status (draft/sent/void), `number` (up to 16 characters), `issue_date`, `due_date`, `payment_terms_days`, `notes`, `discount_bps` or `discount_fixed_paise` (at most one), `tax_label`, `tax_rate_bps`, `subtotal_paise`, `discount_paise`, `tax_paise`, `total_paise`, `seller_snapshot`, `client_snapshot`, `sent_at`, `voided_at`, `void_reason`, `created_at`, `updated_at`. Unique `(workspace_id, number)`. A draft has no number, dates, snapshots or `sent_at`; any other status has them all. Later: `pdf_key` (Milestone 6, part B), and partially_paid/paid, `amount_paid` and `amount_credited` (Milestone 8).
+- **T** `invoice_lines`: invoice, position, description, `quantity_minutes` (from tracked time) or `quantity_milli` (typed, in thousandths), exactly one, `unit_price_paise`, `amount_paise`. Deleted with their draft.
+- **T** `invoice_time_entries`: line, `time_entry`, `released_at`. Unique `time_entry` where `released_at` is null. Voiding releases it. Deleted with their draft line. A time entry that was ever on a sent invoice cannot be deleted.
+- **T** `invoice_counters`: primary key `(workspace_id, series, financial_year)`, `next_value`. The series is "invoice", and the year is like "26-27". Format INV/26-27/0001, restarting 1 April. Changing the prefix does not restart it.
+
+Triggers in `drizzle/0007_invoice_locks.sql` protect these tables from our own mistakes. Once an invoice is sent, the only change allowed is voiding it, and its lines and time links are fixed.
+
+- **T** `credit_notes` (Milestone 8): invoice, number, `amount_paise`, reason
 - **T** `invoice_emails`: invoice, kind (sent/reminder/receipt), unique `dedupe_key`, status, `sent_at`
 
 ## Flow A: client pays agency

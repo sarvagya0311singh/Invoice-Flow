@@ -12,6 +12,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { clients } from "@/db/schema/clients";
+import { invoiceTimeEntries } from "@/db/schema/invoices";
 import { projects } from "@/db/schema/projects";
 import { timeEntries } from "@/db/schema/time-entries";
 import { withWorkspace, type WorkspaceTx } from "@/db/with-workspace";
@@ -104,6 +105,17 @@ export function getWeek(
   });
 }
 
+// Whether an invoice uses the entry, and nothing about that invoice.
+const isOnInvoice = sql<boolean>`exists (
+  select 1 from ${invoiceTimeEntries}
+  where ${invoiceTimeEntries.workspaceId} = ${timeEntries.workspaceId}
+    and ${invoiceTimeEntries.timeEntryId} = ${timeEntries.id}
+    and ${invoiceTimeEntries.releasedAt} is null)`;
+const wasOnInvoice = sql<boolean>`exists (
+  select 1 from ${invoiceTimeEntries}
+  where ${invoiceTimeEntries.workspaceId} = ${timeEntries.workspaceId}
+    and ${invoiceTimeEntries.timeEntryId} = ${timeEntries.id})`;
+
 /** One entry for its page. Members can only find their own. */
 export async function getEntry(access: WorkspaceAccess, id: string) {
   const canManage = can(access.role, "time:manage");
@@ -114,9 +126,12 @@ export async function getEntry(access: WorkspaceAccess, id: string) {
         projectId: timeEntries.projectId,
         userId: timeEntries.userId,
         isRunning: sql<boolean>`${timeEntries.durationMinutes} is null`,
+        isOnInvoice,
+        wasOnInvoice,
         // Only decides what the page shows. lockEntry makes the real decision.
         canChange: sql<boolean>`(${timeEntries.durationMinutes} is not null
           and ${projects.archivedAt} is null
+          and not ${isOnInvoice}
           and ${onlyVisible(tx, access) ?? sql`true`})`,
       })
       .from(timeEntries)

@@ -12,8 +12,7 @@ export default async function WorkspaceHomePage(props: PageProps<"/w/[slug]">) {
     <>
       <h1 className="text-xl font-semibold wrap-anywhere">{workspace.name}</h1>
       <p className="text-sm text-muted-foreground">
-        Welcome, {user.name}. Your role here is {ROLE_LABELS[role]}. Invoices
-        will appear here later.
+        Welcome, {user.name}. Your role here is {ROLE_LABELS[role]}.
       </p>
     </>
   );

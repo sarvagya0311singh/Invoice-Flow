@@ -8,12 +8,12 @@ The approved database schema is in `docs/schema.md`. Create each table only in t
 
 Decisions: one tax rate per invoice. Portal clients sign in with an emailed link, in Milestone 7.
 
-Current milestone: 5 (time tracking). It is built and awaiting the user's review. Do not start Milestone 6 until asked. Milestones 1 to 4 are merged.
+Current milestone: 6 (invoices). Part A (drafts, numbering, finalising, voiding) is built and awaiting the user's review. Do not start part B (PDFs) or Milestone 7 until asked. Milestones 1 to 5 are merged.
 
 Notes for later milestones:
 
-- Milestone 6: Add "not already invoiced" to `lockEntry` in `src/time/entries.ts`.
 - Milestone 7: Before sending real email, limit how many invites a user and a workspace can send, including cancel and resend.
+- Milestone 8: Payments add the "partially paid" and "paid" statuses, and credit notes (moved here from Milestone 6). The triggers in `drizzle/0007_invoice_locks.sql` refuse these changes to a sent invoice today, so a new migration must allow exactly what is needed.
 - Milestone 11: Neon's pooled connections may refuse the '-c timezone=UTC' startup option in src/db/pool.ts. If so, set the time zone on the database roles instead.
 
 ## PRODUCT
@@ -78,9 +78,15 @@ Next.js 16 App Router (`src/proxy.ts`, not `middleware.ts`), TypeScript, Tailwin
 
 ### Invoices
 
-- Numbers are assigned on send, in the same transaction, from `invoice_counters`. Drafts have none. Never reuse a number.
-- Sent invoices are immutable and hold snapshots. Correct by voiding or credit note.
-- A time entry can never be billed twice. "Overdue" is calculated, never stored.
+- Numbers are assigned when finalising, in the same transaction, from `invoice_counters` by `takeInvoiceNumber`. Drafts have none. Never reuse a number. The series is "invoice", not the prefix, so a new prefix does not restart the count.
+- Finalising sets the status "sent". Nothing is emailed yet, and the pages say so. Title it "Invoice", not "Tax invoice".
+- Every change to a draft starts with `lockDraft` and ends with `saveTotals`, in one transaction (`src/invoices/invoices.ts`).
+- Only `src/invoices/totals.ts` works out amounts. Totals and hours sent by the browser are only compared with ours, to catch a page that is out of date.
+- Lock order everywhere: client, invoice, project, time entries (sorted by id). Skip what you do not need, but never go backwards. Finalising also locks the settings and then the counter, after the invoice. It reads today's date only after locking the settings, so numbers and dates stay in the same order.
+- Sent invoices are immutable and hold snapshots. Pages show the snapshots, never the live details. Correct by voiding, or by credit note from Milestone 8. Triggers in `drizzle/0007_invoice_locks.sql` enforce this.
+- A time entry can never be billed twice: a unique index on `invoice_time_entries` where `released_at` is null. Voiding sets `released_at`, which frees the time. Freed time can be changed, but not deleted, because the void invoice keeps its record of it.
+- Members never see invoices. They may be told that their time is on an invoice, but never the number or an amount.
+- "Overdue" is calculated, never stored.
 
 ### Payments
 
@@ -99,16 +105,16 @@ Next.js 16 App Router (`src/proxy.ts`, not `middleware.ts`), TypeScript, Tailwin
 - Row-level security separates workspaces, not people inside one. `onlyVisible` in `src/projects/projects.ts` is the only place that decides which projects a person sees. The list, the page and the project choices all use it through `findVisibleProjects`.
 - Members never receive money, contact details or client ids, even in hidden page data. Keep those fields out of `findVisibleProjects`. Functions that return them call `assertCan` first.
 - A page that only some roles may open calls `requireWorkspacePage(slug, permission)`, which shows "not found" to everyone else.
-- Archiving a client, and creating or restoring a project under it, all call `lockClient` first, so they cannot overlap. Always lock the client before the project.
+- Archiving a client, creating or restoring a project under it, and creating or finalising an invoice for it all call `lockClient` first, so they cannot overlap. A client with draft invoices cannot be archived.
 - Archived clients and projects are read-only until restored. A project's client never changes, and a database trigger enforces it.
 
 ### Time tracking
 
 - `duration_minutes` is what we bill. `started_at` and `ended_at` are only a record of the timer.
-- `lockEntry` in `src/time/entries.ts` is the only place that decides whether a person may change or stop an entry. Every change goes through it.
-- Lock order: client, then project, then time entry. `lockProjectForTime` takes a shared lock, so many people can log time at once, but archiving, editing the project and unassigning people wait.
+- `lockEntry` in `src/time/entries.ts` is the only place that decides whether a person may change or stop an entry. Every change goes through it. It refuses time that is on a draft or sent invoice.
+- `lockProjectForTime` takes a shared lock, so many people can log time at once, but archiving, editing the project and unassigning people wait.
 - The rate is copied onto the entry when it is saved. Only moving the entry to another project, or making it billable again, copies a new one. Billable and rate always change together, through `billingFor`.
-- No page query selects `rate_paise`, for any role.
+- No time page selects `rate_paise`, for any role. Only the invoice code does, for people with `invoices:manage`.
 - An hourly project with billable time cannot become fixed-fee.
 - Work out timer lengths and "today" in Postgres, never with the browser's clock. Members get the time zone from `getTimeZone`, never the other settings.
 - Read and show durations only with `src/lib/duration.ts`, and calendar dates with `src/lib/dates.ts`.

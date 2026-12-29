@@ -49,13 +49,20 @@ export default async function TimeEntryPage(
             />
           </ActionForm>
           <section className="border-t pt-6">
-            <ActionForm
-              action={deleteEntry.bind(null, access.workspace.slug, entry.id)}
-              label="Delete time"
-              pendingLabel="Deleting…"
-              variant="destructive"
-              confirm="Delete this time entry? You cannot undo this."
-            />
+            {entry.wasOnInvoice ? (
+              <p className="text-sm">
+                This time was on an invoice that is now void, so it can be
+                changed but not deleted.
+              </p>
+            ) : (
+              <ActionForm
+                action={deleteEntry.bind(null, access.workspace.slug, entry.id)}
+                label="Delete time"
+                pendingLabel="Deleting…"
+                variant="destructive"
+                confirm="Delete this time entry? You cannot undo this."
+              />
+            )}
           </section>
         </>
       ) : (
@@ -63,7 +70,9 @@ export default async function TimeEntryPage(
           <p className="text-sm">
             {entry.isRunning
               ? "This timer is still running. Stop it before changing it."
-              : "This entry is read-only, because its project is archived or you are no longer on it."}
+              : entry.isOnInvoice
+                ? "This time is on an invoice, so it cannot be changed."
+                : "This entry is read-only, because its project is archived or you are no longer on it."}
           </p>
           <dl className="flex flex-col gap-3">
             <Detail label="Project">

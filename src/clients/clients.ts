@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { clients } from "@/db/schema/clients";
+import { invoices } from "@/db/schema/invoices";
 import { projects } from "@/db/schema/projects";
 import { withWorkspace, type WorkspaceTx } from "@/db/with-workspace";
 import { PAGE_SIZE, toPage, type ListParams } from "@/lib/list-params";
@@ -65,8 +66,9 @@ export async function getClient(access: WorkspaceAccess, id: string) {
 }
 
 /**
- * Locks the client until the transaction ends. Archiving a client, and creating
- * or restoring a project under it, all start here, so they wait for each other.
+ * Locks the client until the transaction ends. Archiving a client, creating or
+ * restoring a project under it, and creating or finalising an invoice for it all
+ * start here, so they wait for each other.
  */
 export async function lockClient(tx: WorkspaceTx, id: string) {
   const [client] = await tx
@@ -127,6 +129,15 @@ export function setClientArchived(
       if (active > 0) {
         throw new UserFacingError(
           `Archive this client's active projects first (${active}).`,
+        );
+      }
+      const drafts = await tx.$count(
+        invoices,
+        and(eq(invoices.clientId, id), eq(invoices.status, "draft")),
+      );
+      if (drafts > 0) {
+        throw new UserFacingError(
+          `Finalise or delete this client's draft invoices first (${drafts}).`,
         );
       }
     }

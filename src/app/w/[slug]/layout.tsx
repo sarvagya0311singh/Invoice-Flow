@@ -70,6 +70,11 @@ export default async function WorkspaceLayout({
               Clients
             </Link>
           )}
+          {can(role, "invoices:manage") && (
+            <Link href={`${base}/invoices`} className={link}>
+              Invoices
+            </Link>
+          )}
           <Link href={`${base}/members`} className={link}>
             Members
           </Link>

@@ -50,6 +50,9 @@ export default async function ClientPage(
       <TextLink href={`${base}/projects/new?client=${client.id}`}>
         Add a project for this client
       </TextLink>
+      <TextLink href={`${base}/invoices/new?client=${client.id}`}>
+        Create an invoice for this client
+      </TextLink>
       <ActionForm
         action={updateClient.bind(null, access.workspace.slug, client.id)}
         label="Save client"
@@ -62,8 +65,8 @@ export default async function ClientPage(
       <section className="flex flex-col items-start gap-3 border-t pt-6">
         <h2 className="font-semibold">Archive this client</h2>
         <p className="text-sm text-muted-foreground">
-          Hides it from the list. You can restore it later. Archive its active
-          projects first.
+          Hides it from the list. You can restore it later. First archive its
+          active projects, and finalise or delete its draft invoices.
         </p>
         <ActionForm
           key="archive"

@@ -1,5 +1,6 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { invoiceTimeEntries } from "@/db/schema/invoices";
 import { timeEntries } from "@/db/schema/time-entries";
 import { withWorkspace, type WorkspaceTx } from "@/db/with-workspace";
 import { lockProjectForTime, type ProjectForTime } from "@/projects/projects";
@@ -35,12 +36,25 @@ function billingFor(project: ProjectForTime, wantsBillable: boolean) {
   return { billable, ratePaise: billable ? project.ratePaise : null };
 }
 
+/** On a draft or sent invoice. Voiding or deleting the invoice frees the time. */
+async function isOnInvoice(tx: WorkspaceTx, entryId: string) {
+  const links = await tx.$count(
+    invoiceTimeEntries,
+    and(
+      eq(invoiceTimeEntries.timeEntryId, entryId),
+      isNull(invoiceTimeEntries.releasedAt),
+    ),
+  );
+  return links > 0;
+}
+
 /**
  * The only place that decides whether this person may change this entry. It
  * locks the project and then the entry until the transaction ends. Always lock
  * in that order, so two requests cannot wait for each other forever.
  *
- * Milestone 6: also refuse entries that are already on an invoice.
+ * Adding time to an invoice locks the entries too, so an entry is either changed
+ * first and billed with its new values, or billed first and refused here.
  */
 async function lockEntry(
   tx: WorkspaceTx,
@@ -82,6 +96,12 @@ async function lockEntry(
     throw new UserFacingError("This entry has just changed. Please try again.");
   }
 
+  // Members see this too, so it must not mention the number or an amount.
+  if (purpose === "change" && (await isOnInvoice(tx, id))) {
+    throw new UserFacingError(
+      "This time is on an invoice, so it cannot be changed.",
+    );
+  }
   if (project.isArchived) {
     throw new UserFacingError(
       "This project is archived, so its time cannot be changed.",
@@ -206,6 +226,16 @@ export function updateEntry(
 export function deleteEntry(access: WorkspaceAccess, id: string) {
   return withWorkspace(access, async (tx) => {
     const { entry } = await lockEntry(tx, access, id, "change");
+    // A void invoice keeps its record of the time it billed.
+    const wasInvoiced = await tx.$count(
+      invoiceTimeEntries,
+      eq(invoiceTimeEntries.timeEntryId, id),
+    );
+    if (wasInvoiced > 0) {
+      throw new UserFacingError(
+        "This time was on an invoice that is now void, so it can be changed but not deleted.",
+      );
+    }
     await tx.delete(timeEntries).where(eq(timeEntries.id, id));
     return entry.userId === access.user.id;
   });
